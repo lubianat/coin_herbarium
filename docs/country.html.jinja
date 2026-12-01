@@ -5,7 +5,7 @@
 <div class="row">
     {% for country in countries %}
     <div class="col-md-3" style="text-align: center;">
-        <a href="/country/{{country.lowercase_name}}.html">
+        <a href="country/{{country.lowercase_name}}.html">
             {% for url in country.pic_urls %}
             <img height="100" src="{{url}}">
             {% endfor %}
