@@ -1,131 +1,52 @@
-from login_info import *
-from helper import *
+from login_info import api_key
+from helper import env, slug, generate_plant_html, DOCS
 from wikidata2df import wikidata2df
 import json
+import requests
 from pathlib import Path
 
 HERE = Path(__file__).parent.resolve()
+DATA = HERE.parent / "data"
+QUERIES = HERE / "queries"
+
+
+def render(name, **kwargs):
+    (DOCS / f"{name}.html").write_text(env.get_template(f"{name}.html.jinja").render(root="", **kwargs))
+
+
+def load_groups(query_file, id_col, label_col):
+    groups, seen = [], set()
+    for _, row in wikidata2df((QUERIES / query_file).read_text()).iterrows():
+        if row[id_col] in seen:
+            continue
+        seen.add(row[id_col])
+        groups.append(
+            {"name": row[label_col], "slug": slug(row[label_col]), "qid": row[id_col], "pic_urls": row["pics"].split("|")}
+        )
+    return groups
 
 
 def main():
-    data_path = HERE.parents[0] / "data"
-    docs_path = HERE.parents[0] / "docs"
-    queries_path = HERE / "queries"
-
-    endpoint = "https://api.numista.com/api/v2"
-    user_id = "231967"
     response = requests.get(
-        endpoint + "/users/" + user_id + "/collected_coins",
+        "https://api.numista.com/api/v2/users/231967/collected_coins",
         params={"lang": "en"},
         headers={"Numista-API-Key": api_key},
     )
-    user_details = response.json()
-    collected_coins = user_details["collected_coins"]
+    response.raise_for_status()
+    collected_coins = response.json()["collected_coins"]
 
-    coin_images_path = data_path / "coin_images.json"
-    coin_images = json.loads(coin_images_path.read_text())
+    render("all", coins=json.loads((DATA / "coin_images.json").read_text()), title="All coins")
+    render("index")
 
-    path = docs_path / "all.html.jinja"
-    page_template = Environment(loader=FileSystemLoader("docs/")).from_string(
-        path.read_text()
-    )
+    families = load_groups("get_families.rq", "family", "family_name")
+    render("family", plant_families=families)
+    countries = load_groups("get_countries.rq", "country", "countryLabel")
+    render("country", countries=countries)
 
-    webpage = page_template.render(coins=coin_images, title="All coins")
-
-    path = docs_path / "all.html"
-    path.write_text(webpage)
-
-    path = docs_path / "index.html.jinja"
-    page_template = Environment(loader=FileSystemLoader("docs/")).from_string(
-        path.read_text()
-    )
-
-    webpage = page_template.render()
-
-    path = docs_path / "index.html"
-    path.write_text(webpage)
-
-    # Render By Family pages
-
-    path = queries_path / "get_families.rq"
-    query = path.read_text()
-    families_df = wikidata2df(query)
-
-    plant_families = []
-    seen = []
-    for i, row in families_df.iterrows():
-        if row["family"] in seen:
-            continue
-        else:
-            seen.append(row["family"])
-        plant_families.append(
-            {
-                "lowercase_name": row["family_name"].lower(),
-                "name": row["family_name"],
-                "qid": row["family"],
-                "pic_urls": row["pics"].split("|"),
-            }
-        )
-
-    path = docs_path / "family.html.jinja"
-    page_template = Environment(loader=FileSystemLoader("docs/")).from_string(
-        path.read_text()
-    )
-    webpage = page_template.render(plant_families=plant_families)
-
-    path = docs_path / "family.html"
-    path.write_text(webpage)
-
-    for plant_family in plant_families:
-        generate_plant_html(
-            collected_coins,
-            qid=plant_family["qid"],
-            name=plant_family["name"],
-            base_class="family",
-        )
-
-    # Render By Country pages
-    path = queries_path / "get_countries.rq"
-    query = path.read_text()
-
-    countries_df = wikidata2df(query)
-    countries = []
-    seen = []
-    for i, row in countries_df.iterrows():
-        if row["country"] in seen:
-            continue
-        else:
-            seen.append(row["country"])
-        countries.append(
-            {
-                "lowercase_name": row["countryLabel"].lower(),
-                "name": row["countryLabel"],
-                "qid": row["country"],
-                "pic_urls": row["pics"].split("|"),
-            }
-        )
-
-    path = docs_path / "country.html.jinja"
-    page_template = Environment(loader=FileSystemLoader("docs/")).from_string(
-        path.read_text()
-    )
-    webpage = page_template.render(countries=countries)
-    path = docs_path / "country.html"
-    path.write_text(webpage)
-
-    path = docs_path / "country.html.jinja"
-    page_template = Environment(loader=FileSystemLoader("docs/")).from_string(
-        path.read_text()
-    )
-    webpage = page_template.render(plant_families=plant_families)
-
-    for country in countries:
-        generate_plant_html(
-            collected_coins,
-            qid=country["qid"],
-            name=country["name"],
-            base_class="country",
-        )
+    for kind, groups in [("family", families), ("country", countries)]:
+        (DOCS / kind).mkdir(exist_ok=True)
+        for g in groups:
+            generate_plant_html(collected_coins, qid=g["qid"], name=g["name"], base_class=kind)
 
 
 if __name__ == "__main__":

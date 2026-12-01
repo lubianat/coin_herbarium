@@ -5,8 +5,8 @@
     "tasks": [
         {
             "label": "render",
-            "type": "python",
-            "command": "src/render_website.py"
+            "type": "shell",
+            "command": "python src/render_website.py && python src/check_links.py"
         }
     ]
 }

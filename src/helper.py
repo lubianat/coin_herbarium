@@ -1,5 +1,5 @@
-from login_info import *
-import requests
+import re
+from pathlib import Path
 from jinja2 import Template
 import urllib.parse
 from jinja2 import Environment, FileSystemLoader
@@ -9,41 +9,29 @@ def render_url(query):
     return "https://query.wikidata.org/embed.html#" + urllib.parse.quote(query, safe="")
 
 
+ROOT = Path(__file__).parent.parent.resolve()
+DOCS = ROOT / "docs"
+env = Environment(loader=FileSystemLoader(str(DOCS)))
+
+
+def slug(name):
+    """URL-safe file name: 'People's Republic of China' -> 'people-s-republic-of-china'."""
+    return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+
+
 def generate_plant_html(collected_coins, qid, name, base_class="family"):
-    collected_coins_query = get_collected_coins_query(collected_coins, qid, base_class)
-
-    missing_coins_query = get_missing_coins_query(collected_coins, qid, base_class)
-
-    page_template_path = "./docs/coin_by_group.html.jinja"
-    with open(page_template_path) as f:
-        page_template_string = f.read()
-
-    page_template = Environment(loader=FileSystemLoader("docs/")).from_string(
-        page_template_string
-    )
-
-    webpage = page_template.render(
+    webpage = env.get_template("coin_by_group.html.jinja").render(
+        root="../",
         title=name,
-        collected_coins_query=render_url(collected_coins_query),
-        missing_coins_query=render_url(missing_coins_query),
+        collected_coins_query=render_url(get_collected_coins_query(collected_coins, qid, base_class)),
+        missing_coins_query=render_url(get_missing_coins_query(collected_coins, qid, base_class)),
     )
-
-    if name == "all":
-        webpage = page_template.render(
-            title="All plant coins catalogued ",
-            collected_coins_query=render_url(collected_coins_query),
-            missing_coins_query=render_url(missing_coins_query),
-        )
-        with open(f"docs/{name.lower()}.html", "w") as f:
-            f.write(webpage)
-    else:
-        with open(f"docs/{base_class}/{name.lower()}.html", "w") as f:
-            f.write(webpage)
+    (DOCS / base_class / f"{slug(name)}.html").write_text(webpage)
 
 
 def get_collected_coins_query(collected_coins, qid, base_class):
     collected_coins_query_template_path = (
-        f"./src/templates/collected_coins_by_{base_class}.rq.jinja"
+        f"{ROOT}/src/templates/collected_coins_by_{base_class}.rq.jinja"
     )
 
     with open(collected_coins_query_template_path) as f:
@@ -58,7 +46,7 @@ def get_collected_coins_query(collected_coins, qid, base_class):
 
 def get_missing_coins_query(collected_coins, qid, base_class):
     missing_coins_query_template_path = (
-        f"./src/templates/missing_coins_by_{base_class}.rq.jinja"
+        f"{ROOT}/src/templates/missing_coins_by_{base_class}.rq.jinja"
     )
 
     with open(missing_coins_query_template_path) as f:
